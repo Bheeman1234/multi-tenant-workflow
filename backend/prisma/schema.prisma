@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Tenant {
+  id        String     @id @default(uuid())
+  name      String
+  members   Member[]
+  workflows Workflow[]
+  items     Item[]
+}
+
+model User {
+  id          String       @id @default(uuid())
+  email       String       @unique
+  password    String
+  memberships Member[]
+  delegations Delegation[] @relation("Delegator")
+  received    Delegation[] @relation("Delegatee")
+  auditLogs   AuditLog[]
+}
+
+model Member {
+  id       String @id @default(uuid())
+  tenantId String
+  userId   String
+  role     Role   @default(REQUESTER)
+  tenant   Tenant @relation(fields: [tenantId], references: [id])
+  user     User   @relation(fields: [userId], references: [id])
+
+  @@unique([tenantId, userId])
+}
+
+model Workflow {
+  id          String       @id @default(uuid())
+  tenantId    String
+  name        String
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  states      State[]
+  transitions Transition[]
+  items       Item[]
+}
+
+model State {
+  id         String       @id @default(uuid())
+  workflowId String
+  name       String
+  isInitial  Boolean      @default(false)
+  isFinal    Boolean      @default(false)
+  workflow   Workflow     @relation(fields: [workflowId], references: [id])
+  items      Item[]
+  fromTrans  Transition[] @relation("FromState")
+  toTrans    Transition[] @relation("ToState")
+}
+
+model Transition {
+  id               String           @id @default(uuid())
+  workflowId       String
+  fromStateId      String
+  toStateId        String
+  name             String
+  requiresApproval Boolean          @default(false)
+  strategy         ApprovalStrategy @default(SINGLE)
+  workflow         Workflow         @relation(fields: [workflowId], references: [id])
+  fromState        State            @relation("FromState", fields: [fromStateId], references: [id])
+  toState          State            @relation("ToState", fields: [toStateId], references: [id])
+}
+
+model Item {
+  id             String     @id @default(uuid())
+  tenantId       String
+  workflowId     String
+  currentStateId String
+  creatorId      String
+  title          String
+  data           Json
+  version        Int        @default(1)
+  tenant         Tenant     @relation(fields: [tenantId], references: [id])
+  workflow       Workflow   @relation(fields: [workflowId], references: [id])
+  currentState   State      @relation(fields: [currentStateId], references: [id])
+  auditLogs      AuditLog[]
+  approvals      Approval[]
+}
+
+model Approval {
+  id      String         @id @default(uuid())
+  itemId  String
+  userId  String
+  status  ApprovalStatus @default(PENDING)
+  version Int            @default(1)
+  item    Item           @relation(fields: [itemId], references: [id])
+}
+
+model Delegation {
+  id          String   @id @default(uuid())
+  delegatorId String
+  delegateeId String
+  startDate   DateTime
+  endDate     DateTime
+  delegator   User     @relation("Delegator", fields: [delegatorId], references: [id])
+  delegatee   User     @relation("Delegatee", fields: [delegateeId], references: [id])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  itemId    String
+  userId    String
+  action    String
+  details   Json
+  createdAt DateTime @default(now())
+  item      Item     @relation(fields: [itemId], references: [id])
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+enum Role {
+  ADMIN
+  APPROVER
+  REQUESTER
+}
+
+enum ApprovalStrategy {
+  SINGLE
+  QUORUM
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
